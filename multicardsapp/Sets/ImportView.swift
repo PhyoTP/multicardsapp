@@ -114,6 +114,9 @@ struct ImportView: View{
             columns.append(Column(name: headers.isEmpty ? "Dimension \(i + 1)": headers[i], values: []))
         }
         for card in rawCards {
+            if card.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty{
+                continue
+            }
             // Split each card into terms based on the term separator
             let components = card.components(separatedBy: selectedTermSeparator).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             

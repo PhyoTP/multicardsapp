@@ -156,6 +156,7 @@ struct PlayView: View{
                     VStack{
                         if let _ = chosenSettings as? FlashcardsOptions{
                             Toggle("Shuffled?", isOn: bindOption(options: $chosenSettings, as: FlashcardsOptions.self).shuffled)
+                            Toggle("Infinite?", isOn: bindOption(options: $chosenSettings, as: FlashcardsOptions.self).infinite)
                         }
                         if let _ = chosenSettings as? MatchOptions{
                             Toggle("Refill?", isOn: bindOption(options: $chosenSettings, as: MatchOptions.self).refill)

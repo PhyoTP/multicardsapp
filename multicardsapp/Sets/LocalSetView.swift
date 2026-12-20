@@ -6,6 +6,15 @@ struct LocalSetView: View{
     @State private var showSheet = false
     @Environment(LocalSetsManager.self) var localSetsManager: LocalSetsManager
     @Environment(SetsManager.self) var setsManager: SetsManager
+    func export() -> String{
+        var text = ""
+        let headers = set.convertToColumns().map(\.name)
+        text.append(headers.joined(separator: "\t")+"\n")
+        for card in set.cards {
+            text.append(headers.map{card.sides[$0] ?? ""}.joined(separator: "\t")+(card == set.cards.last ? "" : "\n"))
+        }
+        return text
+    }
     var body: some View{
         NavigationStack{
             Form{
@@ -28,39 +37,52 @@ struct LocalSetView: View{
                     }
                 }
                 .listRowBackground(back)
-                Section("Table"){
-                    ScrollView(.horizontal){
-                        Grid {
-                            // Column Headers
-                            GridRow {
-                                ForEach(set.cards.sides, id: \.self) { key in
-                                    if key != set.cards.sides[0]{
-                                        HStack{Divider()}
+                Section("Table") {
+                    HStack{
+                        Spacer()
+                        
+                        ScrollView(.vertical) {
+                            LazyVStack(spacing: 0, pinnedViews: []) {
+                                // Header
+                                HStack(spacing: 0) {
+                                    ForEach(set.cards.sides, id: \.self) { key in
+                                        if key != set.cards.sides[0] {
+                                            Divider()
+                                        }
+                                        
+                                        Text(key)
+                                            .bold()
+                                            .frame(minWidth: 100)
+                                            .padding(.horizontal, 8)
                                     }
-                                    Text(key)
-                                        .bold()
                                 }
-                            }
-                            
-                            Rectangle()
-                                .fill(Color(.systemGray3))
-                                .frame(height: 3)
-                            // Card rows
-                            ForEach(set.cards) { card in
-                                if card.id != set.cards[0].id{
+                                .padding(.vertical, 8)
+                                
+                                Rectangle()
+                                    .fill(Color(.systemGray3))
+                                    .frame(height: 3)
+                                
+                                // Card rows
+                                ForEach(set.cards) { card in
+                                    HStack(spacing: 0) {
+                                        ForEach(set.cards.sides, id: \.self) { key in
+                                            if key != set.cards.sides[0] {
+                                                Divider()
+                                            }
+                                            
+                                            Text(card.sides[key] ?? "")
+                                                .frame(minWidth: 100)
+                                                .padding(.horizontal, 8)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                    
                                     Divider()
                                 }
-                                GridRow {
-                                    ForEach(set.cards.sides, id: \.self) { key in
-                                        if key != set.cards.sides[0]{
-                                            HStack{Divider()}
-                                        }
-                                        Text(card.sides[key] ?? "")
-                                    }
-                                }
                             }
+                            .padding()
                         }
-                        .padding()
+                        Spacer()
                     }
                 }
                 .listRowBackground(back)
@@ -97,13 +119,17 @@ struct LocalSetView: View{
                         Image(systemName: "ellipsis.circle")
                     }
                 }
-                if set.isPublic{
+//                if set.isPublic{
                     ToolbarItem(placement: .topBarTrailing){
-                        ShareLink(item: URL(string: "https://multicards.phyotp.dev/#/set/"+set.id.uuidString)!){
+//                        ShareLink(item: URL(string: "https://multicards.phyotp.dev/#/set/"+set.id.uuidString)!){
+//                            Image(systemName: "square.and.arrow.up")
+//                        }
+                        
+                        ShareLink(item: export()){
                             Image(systemName: "square.and.arrow.up")
                         }
                     }
-                }
+//                }
             }
             .navigationTitle(set.name)
             .unifiedBackground()
