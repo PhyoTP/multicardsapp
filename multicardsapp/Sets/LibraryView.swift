@@ -133,46 +133,58 @@ extension View {
     }
 }
 
-struct RedirectSetView: View{
-    var set: SetCover
-    @Environment(SetsManager.self) var setsManager: SetsManager
-    @Environment(LocalSetsManager.self) var localSetsManager: LocalSetsManager
-    @Environment(RecentSetManager.self) var recentSetManager
-    @AppStorage("username") var name: String = "You"
-    var body: some View{
-        @Bindable var recentSetManager = recentSetManager
+struct SetDestination: View {
+    let set: SetCover
+
+    @Environment(SetsManager.self) private var setsManager
+    @Environment(LocalSetsManager.self) private var localSetsManager
+    @Environment(RecentSetManager.self) private var recentSetManager
+    @AppStorage("username") private var name = "You"
+    @State private var loadError: String?
+
+    var body: some View {
         @Bindable var localSetsManager = localSetsManager
-        NavigationLink(destination: {
-            if set.creator == name {
-                if let localSetIndex = localSetsManager.localSets.firstIndex(where: { $0.id == set.id }) {
-                    LocalSetView(set: $localSetsManager.localSets[localSetIndex])
-                        .onAppear(){
-                            if recentSetManager.sets.contains(where: {$0.id==set.id}){
-                                recentSetManager.sets.removeAll(where: {$0.id==set.id})
-                            }
-                            recentSetManager.sets.append(set)
-                            print(recentSetManager.sets.map{$0.name})
-                        }
+        if set.creator != name {
+            SetView(setID: set.id)
+                .onAppear { recentSetManager.record(set) }
+        } else if let index = localSetsManager.localSets.firstIndex(where: { $0.id == set.id }) {
+            LocalSetView(set: $localSetsManager.localSets[index])
+                .onAppear { recentSetManager.record(set) }
+        } else {
+            ZStack {
+                bg
+                if let loadError {
+                    Text(loadError)
                 } else {
                     Text("Set not found locally")
-                        .onAppear(){
-                            Task{
-                                try await localSetsManager.localSets.append(setsManager.getSet(set.id))
-                            }
-                            localSetsManager.sync()
-                        }
                 }
-            } else {
-                SetView(setID: set.id)
-                    .onAppear(){
-                        if recentSetManager.sets.contains(where: {$0.id==set.id}){
-                            recentSetManager.sets.removeAll(where: {$0.id==set.id})
-                        }
-                        recentSetManager.sets.append(set)
-                        print(recentSetManager.sets.map{$0.name})
-                    }
             }
-        }) {
+            .task(id: set.id) {
+                do {
+                    let downloaded = try await setsManager.getSet(set.id)
+                    try Task.checkCancellation()
+                    if !localSetsManager.localSets.contains(where: { $0.id == downloaded.id }) {
+                        localSetsManager.localSets.append(downloaded)
+                        localSetsManager.sync()
+                    }
+                } catch {
+                    if !Task.isCancelled {
+                        loadError = error.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct RedirectSetView: View {
+    @Environment(LocalSetsManager.self) private var localSetsManager
+    @AppStorage("username") private var name = "You"
+    var set: SetCover
+    var body: some View {
+        NavigationLink {
+            SetDestination(set: set)
+        } label: {
             HStack{
                 VStack(alignment: .leading){
                     Text(set.name)

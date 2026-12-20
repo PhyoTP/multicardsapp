@@ -18,7 +18,7 @@ struct StartView: View {
                 done = true
             }
             .big()
-            if setsManager.errorDesc.first != "!"{
+            if setsManager.connectionState != .suspended{
                 HStack{
                     Button("Log in") {
                         login = true

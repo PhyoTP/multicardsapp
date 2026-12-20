@@ -2,16 +2,15 @@ import SwiftUI
 struct ContentView: View {
     @Environment(UserManager.self) var userManager: UserManager
     @Environment(SetsManager.self) var setsManager: SetsManager
-    @Environment(RecentSetManager.self) var recentSetManager: RecentSetManager
     @Environment(LocalSetsManager.self) var localSetsManager: LocalSetsManager
     @State private var selection = "home"
     init() {
         let appearance = UINavigationBarAppearance()
         appearance.largeTitleTextAttributes = [
-            .font : UIFont(name: "AvenirNext-bold", size: 34)!
+            .font : UIFont(name: "AvenirNext-bold", size: 34) ?? UIFont.boldSystemFont(ofSize: 34)
         ]
         appearance.titleTextAttributes = [
-            .font : UIFont(name: "AvenirNext-bold", size: 18)!
+            .font : UIFont(name: "AvenirNext-bold", size: 18) ?? UIFont.boldSystemFont(ofSize: 18)
         ]
         
         UINavigationBar.appearance().standardAppearance = appearance
@@ -19,17 +18,12 @@ struct ContentView: View {
     }
     @AppStorage("isDone") var done = false
     @State private var searchText: String = ""
-    var filteredSets: [SetCover]{
-        var allSets = localSetsManager.setCovers
-        if let sets = setsManager.sets{
-            allSets += sets
-        }
-        if searchText.isEmpty{
-            return Array(Set(allSets).subtracting(Set(recentSetManager.sets)))
-        }else{
-            return allSets.filter{$0.name.lowercased().contains(searchText.lowercased())}
-        }
+    private var filteredSets: [SetCover] {
+        let sets = localSetsManager.setCovers + (setsManager.sets ?? [])
+        let query = searchText.lowercased()
+        return sets.filter { $0.name.lowercased().contains(query) }
     }
+
     var body: some View {
         VStack(spacing: 0){
             if done {
@@ -63,7 +57,7 @@ struct ContentView: View {
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(bg)
-                            }else if filteredSets.isEmpty{
+                            } else if filteredSets.isEmpty {
                                 VStack{
                                     Image(systemName: "questionmark.text.page")
                                         .font(.system(size: 60))
@@ -108,111 +102,72 @@ struct ContentView: View {
         
     }
 }
-struct CheckOfflineView: View{
-    @Environment(SetsManager.self) var setsManager: SetsManager
-    @State private var gone = false
-    var body: some View{
-        if !gone{
-            if setsManager.errorDesc == "a"{
-                HStack{
-                    Link(destination: URL(string: "https://stats.uptimerobot.com/rX1n6yYoIp/799271942")!){
+struct CheckOfflineView: View {
+    @Environment(SetsManager.self) private var setsManager
+    @State private var isDismissed = false
+
+    private let uptimeURL = URL(string: "https://stats.uptimerobot.com/rX1n6yYoIp/799271942")
+
+    var body: some View {
+        if !isDismissed {
+            switch setsManager.connectionState {
+            case .connected:
+                EmptyView()
+            case .checking:
+                banner(Text("Checking connection..."), checking: true)
+            case .suspended:
+                banner(Text("Multicards API is currently suspended until further notice."))
+            case .failed(let message):
+                banner(Text(message), failed: true)
+            }
+        }
+    }
+
+    private func banner(_ message: Text, checking: Bool = false, failed: Bool = false) -> some View {
+        HStack {
+            if checking {
+                if let uptimeURL {
+                    Link(destination: uptimeURL) {
                         Image(systemName: "cellularbars")
                             .padding()
                     }
-                    Spacer()
-                    Text("Checking connection...")
-                        .fontWeight(.medium)
-                        .padding()
-                        .multilineTextAlignment(.center)
-                    Spacer()
-                    Button{
-                        gone = true
-                    }label: {
-                        Image(systemName: "xmark")
-                            .padding()
+                }
+            } else {
+                Menu {
+                    Button("Retry", systemImage: "arrow.counterclockwise") {
+                        setsManager.getSets()
                     }
-                }
-                .background(accent)
-                .foregroundStyle(.black)
-                .onAppear(){
-                    setsManager.getSets()
-                }
-            }else if setsManager.errorDesc == "No error"{
-                EmptyView()
-            }else if setsManager.errorDesc.first == "!"{
-                HStack{
-                    Menu{
-                        Button{
-                            setsManager.getSets()
-                        }label: {
-                            Label("Retry", systemImage: "arrow.counterclockwise")
-                        }
-                        Link(destination: URL(string: "https://stats.uptimerobot.com/rX1n6yYoIp/799271942")!){
+                    if let uptimeURL {
+                        Link(destination: uptimeURL) {
                             Label("Check uptime", systemImage: "cellularbars")
                         }
-                    }label: {
-                        Image(systemName: "ellipsis.circle")
-                            .padding()
                     }
-                    
-                    Spacer()
-                    Text(setsManager.errorDesc.dropFirst())
-                        .fontWeight(.medium)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                         .padding()
-                        .multilineTextAlignment(.center)
-                    Spacer()
-                    
-                    
-                    Button{
-                        gone = true
-                    }label: {
-                        Image(systemName: "xmark")
-                            .padding()
-                    }
-                    
                 }
-                .background(accent)
-                .foregroundStyle(.black)
-            }else{
-                HStack{
-                    Menu{
-                        Button{
-                            setsManager.getSets()
-                        }label: {
-                            Label("Retry", systemImage: "arrow.counterclockwise")
-                        }
-                        Link(destination: URL(string: "https://stats.uptimerobot.com/rX1n6yYoIp/799271942")!){
-                            Label("Check uptime", systemImage: "cellularbars")
-                        }
-                    }label: {
-                        Image(systemName: "ellipsis.circle")
-                            .padding()
-                    }
-                    
-                    Spacer()
-                    Text(setsManager.errorDesc)
-                        .fontWeight(.medium)
-                        .padding()
-                        .multilineTextAlignment(.center)
-                    Spacer()
-                    
-                    
-                    Button{
-                        gone = true
-                    }label: {
-                        Image(systemName: "xmark")
-                            .padding()
-                    }
-                    
-                }
-                .background(.red)
-                .foregroundStyle(.white)
-                
             }
-            
+
+            Spacer()
+            message
+                .fontWeight(.medium)
+                .padding()
+                .multilineTextAlignment(.center)
+            Spacer()
+
+            Button {
+                isDismissed = true
+            } label: {
+                Image(systemName: "xmark")
+                    .padding()
+            }
+            .accessibilityLabel("Dismiss")
         }
+        .background(failed ? Color.red : accent)
+        .foregroundStyle(failed ? Color.white : .black)
     }
 }
+
 #Preview{
     ContentView()
         .environment(UserManager())

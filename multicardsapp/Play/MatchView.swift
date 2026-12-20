@@ -88,13 +88,11 @@ struct MatchView: View {
                                         }else{
                                             selectedSides[side] = card.sides[side]
                                             if selectedSides.count == sides.count{
-                                                print("hi")
                                                 if let correctIndex = cards.firstIndex(where: {c in
                                                     selectedSides.allSatisfy { key, value in
                                                         c.sides[key] == value
                                                     }
                                                 }){
-                                                    print("correct")
                                                     var correctCard = Card(sides: [:])
                                                     withAnimation {
                                                         correctCard = cards.remove(at: correctIndex)
@@ -120,7 +118,6 @@ struct MatchView: View {
                                                     }
                                                 }else{
                                                     wrongSides = selectedSides
-                                                    print(wrongSides)
                                                     withAnimation {
                                                         wrongSides = [:]
                                                     }

@@ -21,12 +21,7 @@ struct GridView: View {
                                 }
                             }
                             Button("Translate") {
-                                if let index = columns.firstIndex(where: { $0.id == column.id }) {
-                                    selectedIndex = index
-                                    print(columns[index])
-                                }else{
-                                    print("huh")
-                                }
+                                selectedIndex = columns.firstIndex { $0.id == column.id }
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
@@ -34,7 +29,7 @@ struct GridView: View {
                         HStack{Divider()}
                     }
                     Button {
-                        let numCards = columns.map { $0.values.count }.max() ?? 0
+                        let numCards = columns.numCards
                         let newColumn = Column(name: "", values: Array(repeating: "", count: numCards))
                         columns.append(newColumn)
                     }label: {

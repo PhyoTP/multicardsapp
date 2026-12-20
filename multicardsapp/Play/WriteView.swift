@@ -1,5 +1,4 @@
 import SwiftUI
-import NaturalLanguage
 
 struct WriteOptions: Options{
     init() {}
@@ -43,11 +42,9 @@ struct WriteView: View{
                 .big()
                 if !dontKnow.isEmpty{
                     Button("Restart with unknown"){
-                        print(dontKnow)
                         cards = dontKnow
                         dontKnow = []
                         done = false
-                        print(cards)
                     }
                     .big()
                 }
@@ -77,20 +74,6 @@ struct WriteView: View{
                                     Text(answer+":")
                                         .fontWeight(.medium)
                                     TextField("Answer", text: binding(for: answer))
-//                                        .onAppear(){
-//                                            if let first = cards.first, let ans = first.sides[answer]{
-//                                                let tagger = NLTagger(tagSchemes: [.lexicalClass])
-//                                                    tagger.string = ans
-//                                                let taggerOptions: NLTagger.Options = [.omitWhitespace, .omitPunctuation]
-//                                                tagger.enumerateTags(in: ans.startIndex..<ans.endIndex,
-//                                                                         unit: .word,
-//                                                                         scheme: .lexicalClass, options: taggerOptions) { tag, tokenRange in
-//                                                        let word = String(ans[tokenRange])
-//                                                        print("\(word): \(tag?.rawValue ?? "Unknown")")
-//                                                        return true
-//                                                    }
-//                                            }
-//                                        }
                                 }
                             }
                         }
@@ -142,8 +125,6 @@ struct WriteView: View{
                                         ansInput = ansInput.trimmingCharacters(in:.whitespacesAndNewlines)
                                         answer = answer.trimmingCharacters(in:.whitespacesAndNewlines)
                                     }
-                                    print(ansInput)
-                                    print(answer)
                                     if ansInput != answer{
                                         wrong.append(i)
                                     }

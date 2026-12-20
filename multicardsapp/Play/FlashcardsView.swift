@@ -63,7 +63,6 @@ struct FlashcardsView: View {
                                         dontKnow.remove(at: dontKnow.count - 1)
                                         last.remove(at: last.count-1)
                                     }
-                                    print(last)
                                 }
                             }
                         }

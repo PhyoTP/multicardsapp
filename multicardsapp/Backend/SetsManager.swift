@@ -2,27 +2,36 @@ import Foundation
 import SwiftUI
 
 let baseURL = "https://api.phyotp.dev"
-@Observable class SetsManager{
+@Observable final class SetsManager {
+    enum ConnectionState: Equatable {
+        case suspended
+        case checking
+        case connected
+        case failed(String)
+    }
+
+    private(set) var connectionState: ConnectionState = .suspended
     var sets: [SetCover]?
-    var errorDesc: String = "!Multicards API is currently suspended until further notice."
     var recommendedSets: [SetCover]?
-    
+
     func getSets(tags: [String] = []) {
-        errorDesc = "a"
+        connectionState = .checking
         var urlString = baseURL + "/multicards/sets"
         if !tags.isEmpty {
             let tagString = tags.joined(separator: ",")
             urlString += "?tags=\(tagString)"
         }
-        let apiURL = URL(string: urlString)!
+        guard let apiURL = URL(string: urlString) else {
+            connectionState = .failed(URLError(.badURL).localizedDescription)
+            return
+        }
         Task {
             do {
                 let (data, _) = try await URLSession.shared.data(from: apiURL)
-                
-                
+
                 try await MainActor.run {
                     let decodedSets = try JSONDecoder().decode([SetCover].self, from: data)
-                    self.errorDesc = "No error"
+                    self.connectionState = .connected
                     if !tags.isEmpty {
                         self.recommendedSets = decodedSets
                     }else{
@@ -32,48 +41,36 @@ let baseURL = "https://api.phyotp.dev"
             } catch {
                 print("Failed to fetch sets: \(error.localizedDescription)")
                 await MainActor.run {
-                    self.errorDesc = error.localizedDescription
+                    self.connectionState = .failed(error.localizedDescription)
                 }
             }
         }
     }
     func getSet(_ id: UUID) async throws -> CardSet {
-        let apiURL = URL(string: baseURL + "/multicards/set/" + id.uuidString)!
-        
+        guard let apiURL = URL(string: baseURL + "/multicards/set/" + id.uuidString) else {
+            throw URLError(.badURL)
+        }
+
         do {
             let (data, _) = try await URLSession.shared.data(from: apiURL)
             return try JSONDecoder().decode(CardSet.self, from: data)
-            
+
         } catch {
             print("Failed to fetch set: \(error.localizedDescription)")
             throw URLError(.badServerResponse)
         }
     }
     func postSet(_ set: CardSet) {
-        let apiURL = URL(string: baseURL+"/multicards/sets")!
+        guard let apiURL = URL(string: baseURL + "/multicards/sets") else { return }
         Task {
             do {
                 var request = URLRequest(url: apiURL)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                
-                // Encode the data
-                let jsonData = try JSONEncoder().encode(set)
-                request.httpBody = jsonData
-                
-                // Perform the network request
+
+                request.httpBody = try JSONEncoder().encode(set)
                 let (_, response) = try await URLSession.shared.data(for: request)
-                
-                // Check if the response is an HTTPURLResponse
-                if let httpResponse = response as? HTTPURLResponse {
-                    // Check for the expected status code
-                    if httpResponse.statusCode == 201 {
-                        print("Successfully posted the set")
-                    } else {
-                        print("Unexpected status code: \(httpResponse.statusCode)")
-                        throw URLError(.badServerResponse)
-                    }
-                } else {
+                guard (response as? HTTPURLResponse)?.statusCode == 201 else {
                     throw URLError(.badServerResponse)
                 }
             } catch {
@@ -86,60 +83,51 @@ let baseURL = "https://api.phyotp.dev"
 
 @Observable class LocalSetsManager {
     var localSets: [CardSet] = [] {
-        didSet { 
-            save() 
+        didSet {
+            save()
         }
     }
-    
+
     init() {
-        load() 
+        load()
     }
-    
-    func getArchiveURL() -> URL {
-        let plistName = "localSets.plist"
-        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return documentsDirectory.appendingPathComponent(plistName)
-    }
-    
-    func save() {
-        let archiveURL = getArchiveURL()
-        let propertyListEncoder = PropertyListEncoder()
-        let encodedlocalSets = try? propertyListEncoder.encode(localSets)
-        try? encodedlocalSets?.write(to: archiveURL, options: .noFileProtection)
-    }
-    
-    func load() {
-        let archiveURL = getArchiveURL()
-        let propertyListDecoder = PropertyListDecoder()
-        if let retrievedlocalSetsData = try? Data(contentsOf: archiveURL){
-            if let localSetsDecoded = try? propertyListDecoder.decode([CardSet].self, from: retrievedlocalSetsData) {
-                localSets = localSetsDecoded
-            }
+
+    private let archiveURL = URL.documentsDirectory.appending(path: "localSets.plist")
+
+    private func save() {
+        do {
+            let data = try PropertyListEncoder().encode(localSets)
+            try data.write(to: archiveURL, options: .noFileProtection)
+        } catch {
+            print("Failed to save sets: \(error.localizedDescription)")
         }
-        
-        
-        
     }
-    
+
+    private func load() {
+        guard let data = try? Data(contentsOf: archiveURL),
+              let sets = try? PropertyListDecoder().decode([CardSet].self, from: data) else {
+            return
+        }
+        localSets = sets
+    }
+
     func sync() {
-//        print("syncing")
-        
+
         if let token = retrieveToken() {
-//            print(token)
-            
+
             guard let apiURL = URL(string: baseURL+"/phyoid/userdata/sets") else {
                 print("Invalid URL")
                 return
             }
-            
+
             Task {
                 do {
                     var request = URLRequest(url: apiURL)
                     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    
+
                     // Perform the network request
                     let (data, response) = try await URLSession.shared.data(for: request)
-                    
+
                     // Validate response
                     if let httpResponse = response as? HTTPURLResponse{
                         print("Syncing HTTP Status code: \(httpResponse.statusCode)")
@@ -147,22 +135,18 @@ let baseURL = "https://api.phyotp.dev"
                             throw URLError(.badServerResponse)
                         }
                     }
-                    
+
                     // Decode and update sets on the main thread
                     try await MainActor.run {
-                        if let responseString = String(data: data, encoding: .utf8) {
-                            print("Syncing Response Body: \(responseString)")
-                        }
                         let sets = try JSONDecoder().decode([CardSet].self, from: data)
-//                        print(sets)
-                        
+
                         // Add missing sets to localSets
                         let newSets = sets.filter { set in
                             !localSets.contains { $0.id == set.id }
                         }
                         localSets.append(contentsOf: newSets)
                     }
-                    
+
                     // Update sets after localSets have been modified
                     updateSets()
                 } catch {
@@ -173,138 +157,94 @@ let baseURL = "https://api.phyotp.dev"
             print("Token retrieval failed")
         }
     }
-    
+
     func updateSets() {
-        if let token = retrieveToken(){
-            guard let apiURL = URL(string: baseURL+"/phyoid/update/sets") else {
-                print("Invalid URL")
-                return
-            }
-            Task{
-                do{
-                    var request = URLRequest(url: apiURL)
-                    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    request.httpMethod = "PATCH"
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    
-                    request.httpBody = try JSONEncoder().encode(["sets": localSets])
-                    
-                    let (_, response) = try await URLSession.shared.data(for: request)
-                    
-                    guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-                        throw URLError(.badServerResponse)
-                    }
-                }catch{
-                    print("Failed to update sets: \(error.localizedDescription)")
+        send("PATCH", path: "/phyoid/update/sets") {
+            try JSONEncoder().encode(["sets": self.localSets])
+        }
+    }
+
+    func updateSet(_ set: CardSet) {
+        send("PUT", path: "/multicards/sets/update/\(set.id)") {
+            try JSONEncoder().encode(set)
+        }
+    }
+
+    func deleteSet(_ set: CardSet) {
+        send("DELETE", path: "/multicards/sets/delete/\(set.id)", expectedStatus: 204)
+    }
+
+    private func send(
+        _ method: String,
+        path: String,
+        expectedStatus: Int = 200,
+        body: @escaping () throws -> Data? = { nil }
+    ) {
+        guard let token = retrieveToken(), let url = URL(string: baseURL + path) else { return }
+        Task {
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = method
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try body()
+
+                let (_, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == expectedStatus else {
+                    throw URLError(.badServerResponse)
                 }
+            } catch {
+                print("Set request failed (\(method)): \(error.localizedDescription)")
             }
         }
     }
-    func updateSet(_ set: CardSet){
-        if let token = retrieveToken(){
-            guard let apiURL = URL(string: baseURL+"/multicards/sets/update/"+set.id.uuidString) else {
-                print("Invalid URL")
-                return
-            }
-            Task{
-                do{
-                    var request = URLRequest(url: apiURL)
-                    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    request.httpMethod = "PUT"
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    
-                    request.httpBody = try JSONEncoder().encode(set)
-                    
-                    let (_, response) = try await URLSession.shared.data(for: request)
-                    
-                    guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-                        
-                        throw URLError(.badServerResponse)
-                    }
-                }catch{
-                    print("Failed to update set: \(error.localizedDescription)")
-                }
-            }
-        }
-    }
-    func deleteSet(_ set: CardSet){
-        if let token = retrieveToken(){
-            guard let apiURL = URL(string: baseURL+"/multicards/sets/delete/"+set.id.uuidString) else {
-                print("Invalid URL")
-                return
-            }
-            Task{
-                do{
-                    var request = URLRequest(url: apiURL)
-                    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    request.httpMethod = "DELETE"
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    
-                    
-                    let (_, response) = try await URLSession.shared.data(for: request)
-                    
-                    if let httpResponse = response as? HTTPURLResponse{
-                        print("Delete HTTP Status code: \(httpResponse.statusCode)")
-                        guard httpResponse.statusCode == 204 else {
-                            throw URLError(.badServerResponse)
-                        }
-                    }
-                }catch{
-                    print("Failed to delete set: \(error.localizedDescription)")
-                }
-            }
-        }
-    }
+
     var setCovers: [SetCover] {
-        localSets.map{SetCover(id: $0.id, name: $0.name, creator: $0.creator, cardCount: $0.cards.count, tags: $0.safeTags)}
+        localSets.map(\.cover)
     }
 }
 
-@Observable class RecentSetManager {
+@Observable final class RecentSetManager {
     var sets: [SetCover] = [] {
         didSet {
             save()
         }
     }
-    
+
     init() {
         load()
     }
-    
+
     private func getArchiveURL() -> URL {
         URL.documentsDirectory.appending(path: "recentSets.json")
     }
-    
+
     private func save() {
         let archiveURL = getArchiveURL()
         let jsonEncoder = JSONEncoder()
         jsonEncoder.outputFormatting = .prettyPrinted
-        
+
         let encodedSets = try? jsonEncoder.encode(sets)
         try? encodedSets?.write(to: archiveURL, options: .noFileProtection)
     }
-    
+
     private func load() {
         let archiveURL = getArchiveURL()
         let jsonDecoder = JSONDecoder()
-        
+
         if let retrievedSetData = try? Data(contentsOf: archiveURL),
            let setsDecoded = try? jsonDecoder.decode([SetCover].self, from: retrievedSetData) {
             sets = setsDecoded
         }
     }
+    func record(_ set: SetCover) {
+        sets = sets.filter { $0.id != set.id } + [set]
+    }
+
     func reload(localSetsManager: LocalSetsManager, setsManager: SetsManager) {
-        print("reloading")
-        var newSets = [SetCover]()
-        for set in sets {
-            if let localSet = localSetsManager.localSets.first(where: { $0.id == set.id }) {
-                
-                newSets.append(SetCover(id: localSet.id, name: localSet.name, creator: localSet.creator, cardCount: localSet.cards.count, tags: localSet.safeTags))
-                        
-            } else if let publicSet = setsManager.sets?.first(where: { $0.id == set.id }){
-                newSets.append(publicSet)
-            }
+        sets = sets.compactMap { recent in
+            localSetsManager.localSets.first { $0.id == recent.id }?.cover
+                ?? setsManager.sets?.first { $0.id == recent.id }
         }
-        sets = newSets
     }
 }

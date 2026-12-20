@@ -1,124 +1,73 @@
-import SwiftUI
-@Observable class UserManager {
-    var user = User(username: "", password: "") {
+import Foundation
+import Observation
+
+@Observable final class UserManager {
+    private struct TokenResponse: Decodable {
+        let accessToken: String
+
+        enum CodingKeys: String, CodingKey {
+            case accessToken = "access_token"
+        }
+    }
+
+    private let archiveURL = URL.documentsDirectory.appending(path: "user.plist")
+    var user: User {
         didSet {
-            save()
+            do {
+                let data = try PropertyListEncoder().encode(user)
+                try data.write(to: archiveURL, options: .noFileProtection)
+            } catch {
+                print("Failed to save user: \(error.localizedDescription)")
+            }
         }
     }
-    var error = ""
-    
+
     init() {
-        load()
+        let data = try? Data(contentsOf: archiveURL)
+        user = data.flatMap { try? PropertyListDecoder().decode(User.self, from: $0) }
+            ?? User(username: "", password: "")
     }
-    
-    func getArchiveURL() -> URL {
-        let plistName = "user.plist"
-        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        
-        return documentsDirectory.appendingPathComponent(plistName)
-    }
-    
-    func save() {
-        let archiveURL = getArchiveURL()
-        let propertyListEncoder = PropertyListEncoder()
-        let encodedUser = try? propertyListEncoder.encode(user)
-        try? encodedUser?.write(to: archiveURL, options: .noFileProtection)
-    }
-    
-    func load() {
-        let archiveURL = getArchiveURL()
-        let propertyListDecoder = PropertyListDecoder()
-        
-        if let retrievedUserData = try? Data(contentsOf: archiveURL),
-           let userDecoded = try? propertyListDecoder.decode(User.self, from: retrievedUserData) {
-            user = userDecoded
-        }
-    }
-    func login() async throws{
-        let apiURL = URL(string: baseURL+"/phyoid/login")!
-        
-        
-        var request = URLRequest(url: apiURL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let parameters: [String: Any] = ["username": user.username, "password": user.password]
-        request.httpBody = try JSONSerialization.data(withJSONObject: parameters, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-            error = String(data: data, encoding: .utf8) ?? ""
-            throw URLError(.badServerResponse)
-            
-        }
-        try await MainActor.run(){
-            if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-               let token = json["access_token"] as? String {
-                storeToken(token: token)
-            } else {
-                throw URLError(.cannotParseResponse)
+
+    enum Action {
+        case login, register
+
+        var path: String {
+            switch self {
+            case .login: "/phyoid/login"
+            case .register: "/phyoid/register"
             }
         }
-        
-        
     }
-    func register() async throws{
-        let apiURL = URL(string: baseURL+"/phyoid/register")!
-        
-        
-        var request = URLRequest(url: apiURL)
+
+    struct AuthenticationError: LocalizedError {
+        let errorDescription: String?
+    }
+
+    func authenticate(_ action: Action) async throws {
+        guard let url = URL(string: baseURL + action.path) else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let parameters: [String: Any] = ["username": user.username, "password": user.password]
-        request.httpBody = try JSONSerialization.data(withJSONObject: parameters, options: [])
-        
+        request.httpBody = try JSONEncoder().encode(user)
+
         let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 201 else {
-            error = String(data: data, encoding: .utf8) ?? ""
-            throw URLError(.badServerResponse)
-            
-            
+        let expectedStatus = action == .login ? 200 : 201
+        guard (response as? HTTPURLResponse)?.statusCode == expectedStatus else {
+            throw AuthenticationError(errorDescription: String(data: data, encoding: .utf8))
         }
-        try await MainActor.run(){
-            if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-               let token = json["access_token"] as? String {
-                storeToken(token: token)
-            } else {
-                throw URLError(.cannotParseResponse)
-            }
-        }
-        
-        
+
+        let result = try JSONDecoder().decode(TokenResponse.self, from: data)
+        storeToken(token: result.accessToken)
     }
-    func relogin(){
-        let apiURL = URL(string: baseURL+"/phyoid/login")!
-        Task{
-            do{
-                var request = URLRequest(url: apiURL)
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                
-                let parameters: [String: Any] = ["username": user.username, "password": user.password]
-                request.httpBody = try JSONSerialization.data(withJSONObject: parameters, options: [])
-                
-                let (data, response) = try await URLSession.shared.data(for: request)
-                
-                guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-                    throw URLError(.badServerResponse)
-                }
-                try await MainActor.run(){
-                    if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-                       let token = json["access_token"] as? String {
-                        storeToken(token: token)
-                    } else {
-                        throw URLError(.cannotParseResponse)
-                    }
-                }
-            }catch{
-                print("Failed to login: \(error.localizedDescription)")
+
+    func relogin() {
+        Task {
+            do {
+                try await authenticate(.login)
+            } catch {
+                print("Automatic login failed")
             }
         }
     }

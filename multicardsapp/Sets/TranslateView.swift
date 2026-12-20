@@ -48,7 +48,6 @@ struct TranslateView: View {
                     .listRowBackground(back)
                 }
                 .onAppear {
-                    print(targetColumn)
                     let selectableCols = columns.filter{ $0 != targetColumn }
                     sourceColumn = selectableCols[0]
                     Task {
@@ -71,7 +70,6 @@ struct TranslateView: View {
                                 }
                                 doneCount += 1
                             }
-                            print("works")
                         } catch {
                             print("Couldn't translate:", error)
                         }
@@ -110,5 +108,3 @@ extension Locale.Language {
         return locale.localizedString(forLanguageCode: languageCode) ?? languageCode
     }
 }
-
-

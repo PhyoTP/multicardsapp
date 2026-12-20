@@ -44,7 +44,7 @@ struct NewHomeView: View{
                                 }
                             }
                         }
-                        if setsManager.errorDesc.first != "!"{
+                        if setsManager.connectionState != .suspended{
                             if !recommendedSets.isEmpty{
                                 Text("For you").header()
                                 ScrollView(.horizontal){
@@ -54,7 +54,6 @@ struct NewHomeView: View{
                                         }
                                     }
                                     .onAppear(){
-                                        print("reload")
                                         recentSetManager.reload( localSetsManager: localSetsManager, setsManager: setsManager)
                                     }
                                 }
@@ -70,7 +69,6 @@ struct NewHomeView: View{
                                             }
                                         }
                                         .onAppear(){
-                                            print("reload")
                                             recentSetManager.reload(localSetsManager: localSetsManager, setsManager: setsManager)
                                         }
                                     }
@@ -122,47 +120,10 @@ extension Text{
 }
 struct SetCoverView: View{
     var set: SetCover
-    @Environment(SetsManager.self) var setsManager: SetsManager
-    @Environment(LocalSetsManager.self) var localSetsManager: LocalSetsManager
-    @Environment(RecentSetManager.self) var recentSetManager
-    @AppStorage("username") var name: String = "You"
-    var body: some View{
-        @Bindable var recentSetManager = recentSetManager
-        @Bindable var localSetsManager = localSetsManager
-        NavigationLink(destination: {
-            if set.creator == name {
-                if let localSetIndex = localSetsManager.localSets.firstIndex(where: { $0.id == set.id }) {
-                    LocalSetView(set: $localSetsManager.localSets[localSetIndex])
-                        .onAppear(){
-                            if recentSetManager.sets.contains(where: {$0.id==set.id}){
-                                recentSetManager.sets.removeAll(where: {$0.id==set.id})
-                            }
-                            recentSetManager.sets.append(set)
-                            print(recentSetManager.sets.map{$0.name})
-                        }
-                } else {
-                    ZStack{
-                        bg
-                        Text("Set not found locally")
-                            .onAppear(){
-                                Task{
-                                    try await localSetsManager.localSets.append(setsManager.getSet(set.id))
-                                }
-                                localSetsManager.sync()
-                            }
-                    }
-                }
-            } else {
-                SetView(setID: set.id)
-                    .onAppear(){
-                        if recentSetManager.sets.contains(where: {$0.id==set.id}){
-                            recentSetManager.sets.removeAll(where: {$0.id==set.id})
-                        }
-                        recentSetManager.sets.append(set)
-                        print(recentSetManager.sets.map{$0.name})
-                    }
-            }
-        }){
+    var body: some View {
+        NavigationLink {
+            SetDestination(set: set)
+        } label: {
             VStack(alignment: .leading){
                 Text(set.name)
                     .font(.custom("AvenirNext-bold", size: 18))
@@ -173,9 +134,9 @@ struct SetCoverView: View{
                     Text(String(set.cardCount))
                     Image(systemName: "rectangle.stack")
                 }
-                if !set.tags.isEmpty{
+                if let tag = set.tags.first {
                     HStack{
-                            Text(set.tags.first!)
+                            Text(tag)
                                 .padding(5)
                                 .glassEffect()
                             if set.tags.count>1{
